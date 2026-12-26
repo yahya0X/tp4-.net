@@ -1,0 +1,28 @@
+@model List<CustomerListItemVm>
+@{
+    ViewData["Title"] = "Clients";
+}
+
+<h2>Liste des clients</h2>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Nom</th>
+            <th>E-mail</th>
+            <th>Abonnement</th>
+            <th>Remise</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var customer in Model)
+        {
+            <tr>
+                <td>@customer.Name</td>
+                <td>@customer.Email</td>
+                <td>@customer.MembershipName</td>
+                <td>@customer.DiscountPercent %</td>
+            </tr>
+        }
+    </tbody>
+</table>

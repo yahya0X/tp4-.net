@@ -1,0 +1,34 @@
+@model List<Movie>
+@{
+    ViewData["Title"] = "Films";
+    bool onlyAvailable = ViewBag.OnlyAvailable;
+}
+
+<h2>Liste des films</h2>
+
+@if (User.IsInRole(AppRoles.Admin))
+{
+    <p><a asp-action="Create">Ajouter un film</a></p>
+}
+
+<form method="get" class="row g-2 align-items-center mb-3">
+    <div class="col-md-4">
+        <input name="keyword" value="@ViewBag.Keyword" class="form-control" placeholder="Nom du film" aria-label="Nom du film" />
+    </div>
+    <div class="col-md-3">
+        <select name="genreId" asp-items="ViewBag.Genres" class="form-select" aria-label="Genre">
+            <option value="">Tous les genres</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <div class="form-check">
+            <input type="checkbox" id="onlyAvailable" name="onlyAvailable" value="true" checked="@onlyAvailable" class="form-check-input" />
+            <label for="onlyAvailable" class="form-check-label">Disponibles seulement</label>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary">Rechercher</button>
+    </div>
+</form>
+
+<partial name="_MovieTable" model="Model" />

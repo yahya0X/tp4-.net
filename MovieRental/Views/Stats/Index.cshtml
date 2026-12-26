@@ -1,0 +1,44 @@
+@model StatsVm
+@{
+    ViewData["Title"] = "Statistiques";
+}
+
+<h2>Statistiques</h2>
+
+<p><strong>Moyenne des locations par client :</strong> @Model.AverageRentalsPerCustomer.ToString("0.00")</p>
+
+<h4>Films par genre</h4>
+<ul>
+    @foreach (var item in Model.MovieCountByGenre)
+    {
+        <li>@item.GenreName : @item.MovieCount</li>
+    }
+</ul>
+
+<h4>Films les plus loués</h4>
+<ul>
+    @foreach (var item in Model.MostRented)
+    {
+        <li>@item.MovieTitle : @item.RentalCount</li>
+    }
+</ul>
+
+<h4>Films jamais loués</h4>
+<partial name="_MovieTable" model="Model.NeverRented" />
+
+<h4>Films triés par nom puis genre</h4>
+<partial name="_MovieTable" model="Model.SortedMovies" />
+
+<h4>Projection MovieListItemVm</h4>
+<ul>
+    @foreach (var item in Model.MovieList)
+    {
+        <li>@item.Name (@item.GenreName) : @(item.IsAvailable ? "disponible" : "loué")</li>
+    }
+</ul>
+
+<h4>SQL de la requête 4, exécution différée</h4>
+<pre class="border p-3">@Model.DeferredSql</pre>
+
+<h4>SQL de la requête 4, ToList() trop tôt</h4>
+<pre class="border p-3">@Model.ImmediateSql</pre>

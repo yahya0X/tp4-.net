@@ -1,0 +1,10 @@
+@model List<Movie>
+@{
+    ViewData["Title"] = "Films par genre";
+}
+
+<h2>Films du genre @ViewBag.GenreName</h2>
+
+<partial name="_MovieTable" model="Model" />
+
+<a asp-action="Index">Retour à la liste</a>

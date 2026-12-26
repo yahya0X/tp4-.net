@@ -1,0 +1,17 @@
+@model Movie
+@{
+    ViewData["Title"] = "Modifier un film";
+}
+
+<h2>Modifier un film</h2>
+
+<form asp-action="Edit" method="post" class="col-md-4">
+    <input type="hidden" asp-for="Id" />
+    <partial name="_MovieForm" />
+    <button type="submit" class="btn btn-primary">Enregistrer</button>
+    <a asp-action="Index" class="btn btn-secondary">Annuler</a>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

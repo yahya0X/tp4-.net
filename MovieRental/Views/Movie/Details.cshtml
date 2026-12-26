@@ -1,0 +1,117 @@
+@model MovieDetailsVm
+@{
+    ViewData["Title"] = Model.Movie.Name;
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
+    var returnUrl = Url.Action("Details", "Movie", new { id = Model.Movie.Id });
+}
+
+<h2>@Model.Movie.Name</h2>
+
+@if (!string.IsNullOrEmpty(Model.Movie.ImageUrl))
+{
+    <img src="@Model.Movie.ImageUrl" alt="@Model.Movie.Name" class="poster mb-3" />
+}
+
+<p><strong>Genre :</strong> @Model.Movie.Genre?.Name</p>
+<p><strong>Disponibilité :</strong> @(Model.Movie.IsAvailable ? "Disponible" : "Loué")</p>
+
+@if (Model.Movie.IsAvailable)
+{
+    if (isAuthenticated)
+    {
+        <form asp-controller="Rental" asp-action="Louer" asp-route-movieId="@Model.Movie.Id" method="post" class="mb-3">
+            <button type="submit" class="btn btn-success">Louer</button>
+        </form>
+    }
+    else
+    {
+        <p><a asp-area="Identity" asp-page="/Account/Login" asp-route-returnUrl="@returnUrl">Se connecter pour louer</a></p>
+    }
+}
+
+<p><a asp-action="Index">Retour à la liste</a></p>
+
+<hr />
+
+<h4>Avis des clients</h4>
+
+@if (Model.Reviews.Error != null)
+{
+    <div class="alert alert-warning">@Model.Reviews.Error</div>
+}
+else if (Model.Reviews.Average == null)
+{
+    <p>Aucun avis pour le moment.</p>
+}
+else
+{
+    <p><strong>Note moyenne :</strong> @Model.Reviews.Average.Value.ToString("0.0") / 5 (@Model.Reviews.Reviews.Count avis)</p>
+
+    foreach (var review in Model.Reviews.Reviews)
+    {
+        <div class="border rounded p-3 mb-2">
+            <strong>@review.Author</strong> : @review.Rating / 5
+            @if (review.Spoiler == true)
+            {
+                <span class="badge bg-danger">Spoiler</span>
+            }
+            @if (review.Language != null)
+            {
+                <span class="badge bg-info text-dark">@review.Language</span>
+            }
+            <div class="text-muted small">@review.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+            <div>@review.Comment</div>
+            @foreach (var tag in review.Tags)
+            {
+                <span class="badge bg-secondary">@tag</span>
+            }
+        </div>
+    }
+}
+
+@if (isAuthenticated)
+{
+    <h5 class="mt-4">Donner un avis</h5>
+    <form asp-controller="Review" asp-action="Create" method="post" class="col-md-6">
+        <input type="hidden" asp-for="NewReview.MovieId" />
+
+        <div class="mb-3">
+            <label asp-for="NewReview.Author" class="form-label"></label>
+            <input asp-for="NewReview.Author" class="form-control" />
+            <span asp-validation-for="NewReview.Author" class="text-danger"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="NewReview.Rating" class="form-label"></label>
+            <input asp-for="NewReview.Rating" min="1" max="5" class="form-control" />
+            <span asp-validation-for="NewReview.Rating" class="text-danger"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="NewReview.Comment" class="form-label"></label>
+            <textarea asp-for="NewReview.Comment" class="form-control" rows="3"></textarea>
+            <span asp-validation-for="NewReview.Comment" class="text-danger"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="NewReview.Tags" class="form-label"></label>
+            <input asp-for="NewReview.Tags" class="form-control" />
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="NewReview.Language" class="form-label"></label>
+            <input asp-for="NewReview.Language" class="form-control" />
+        </div>
+
+        <div class="form-check mb-3">
+            <input asp-for="NewReview.Spoiler" class="form-check-input" />
+            <label asp-for="NewReview.Spoiler" class="form-check-label"></label>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Envoyer l'avis</button>
+    </form>
+}
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

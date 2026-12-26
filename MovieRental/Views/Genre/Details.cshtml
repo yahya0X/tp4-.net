@@ -1,0 +1,10 @@
+@model GenreDetailsVm
+@{
+    ViewData["Title"] = Model.Genre.Name;
+}
+
+<h2>@Model.Genre.Name</h2>
+
+<partial name="_MovieTable" model="Model.Movies" />
+
+<a asp-action="Index">Retour aux genres</a>

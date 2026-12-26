@@ -1,0 +1,36 @@
+@model List<Genre>
+@{
+    ViewData["Title"] = "Genres";
+    var isAdmin = User.IsInRole(AppRoles.Admin);
+}
+
+<h2>Liste des genres</h2>
+
+@if (isAdmin)
+{
+    <p><a asp-action="Create">Ajouter un genre</a></p>
+}
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Nom</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var genre in Model)
+        {
+            <tr>
+                <td><a asp-action="Details" asp-route-id="@genre.Id">@genre.Name</a></td>
+                <td>
+                    @if (isAdmin)
+                    {
+                        <a asp-action="Edit" asp-route-id="@genre.Id">Modifier</a>
+                        <a asp-action="Delete" asp-route-id="@genre.Id" class="ms-2">Supprimer</a>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

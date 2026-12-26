@@ -1,0 +1,29 @@
+@model PaginatedList<Movie>
+@{
+    ViewData["Title"] = "Films disponibles";
+}
+
+<h2>Films disponibles par genre</h2>
+
+<form method="get" class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select name="genreId" asp-items="ViewBag.Genres" class="form-select" aria-label="Genre"></select>
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary">Afficher</button>
+    </div>
+</form>
+
+<partial name="_MovieTable" model="Model" />
+
+<p>
+    @if (Model.HasPreviousPage)
+    {
+        <a asp-action="Disponibles" asp-route-genreId="@ViewBag.GenreId" asp-route-numero="@(Model.PageIndex - 1)">Précédent</a>
+    }
+    <span class="mx-2">Page @Model.PageIndex sur @Model.TotalPages</span>
+    @if (Model.HasNextPage)
+    {
+        <a asp-action="Disponibles" asp-route-genreId="@ViewBag.GenreId" asp-route-numero="@(Model.PageIndex + 1)">Suivant</a>
+    }
+</p>

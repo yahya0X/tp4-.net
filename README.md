@@ -4,7 +4,7 @@ Application ASP.NET Core MVC de location de films. Un utilisateur connecté loue
 
 Ce dépôt est la suite des [TP1, TP2 et TP3](https://github.com/yahya0X/tp-.net).
 
-Les réponses aux questions Q1 à Q11 sont dans [docs/REPONSES.md](docs/REPONSES.md).
+Les réponses aux questions Q1 à Q11, le SQL généré et les captures du scénario sont dans [docs/REPONSES.md](docs/REPONSES.md).
 
 ## Architecture
 
@@ -48,15 +48,7 @@ Définir le mot de passe de l'administrateur (8 caractères minimum, avec une ma
 dotnet user-secrets set "Admin:Password" "VOTRE_MOT_DE_PASSE"
 ```
 
-Créer les migrations, si le dossier `Migrations` n'existe pas encore :
-
-```powershell
-dotnet ef migrations add InitialCatalog --context CatalogDbContext --output-dir Migrations/Catalog
-dotnet ef migrations add InitialRental --context RentalDbContext --output-dir Migrations/Rental
-dotnet ef migrations add InitialIdentity --context AppIdentityDbContext --output-dir Migrations/Identity
-```
-
-Créer les bases :
+Créer les bases (les migrations sont dans le dépôt) :
 
 ```powershell
 dotnet ef database update --context CatalogDbContext

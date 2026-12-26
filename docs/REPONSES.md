@@ -1,6 +1,6 @@
 # TP4 : réponses aux questions Q1 à Q11
 
-Les résultats décrits ici sont les comportements attendus d'après le code et la documentation d'ASP.NET Core et d'EF Core. Les emplacements « À compléter » attendent les captures et les traces de l'exécution.
+Les traces, le SQL et les captures viennent d'une exécution réelle du projet sur un serveur Windows de GitHub Actions, avec SQL Server LocalDB et MongoDB. Pour Q1, Q5, Q7, Q10 et Q11, l'erreur a été reproduite sur une copie du projet modifiée pour l'occasion.
 
 ## Q1. Pourquoi une InvalidOperationException à la résolution du repository ?
 
@@ -16,12 +16,14 @@ le conteneur doit construire `GenericRepository<Genre>`, dont le constructeur de
 public GenericRepository(DbContext context)
 ```
 
-Or `AddDbContext<CatalogDbContext>()` enregistre le type `CatalogDbContext`, pas sa classe de base `DbContext`. Le conteneur cherche le type exact demandé et ne remonte pas l'héritage. Il échoue donc avec un message de ce type :
+Or `AddDbContext<CatalogDbContext>()` enregistre le type `CatalogDbContext`, pas sa classe de base `DbContext`. Le conteneur cherche le type exact demandé et ne remonte pas l'héritage. Erreur obtenue au démarrage :
 
 ```
-Unable to resolve service for type 'Microsoft.EntityFrameworkCore.DbContext'
+System.InvalidOperationException: Unable to resolve service for type 'Microsoft.EntityFrameworkCore.DbContext'
 while attempting to activate 'MovieRental.Repositories.GenericRepository`1[MovieRental.Models.Genre]'.
 ```
+
+En développement, elle est regroupée dans une `AggregateException` dès `builder.Build()`, car ASP.NET Core vérifie tous les services au démarrage. La même erreur apparaît pour `Customer` et `Rental`.
 
 Le fait d'avoir plusieurs contextes interdit la correction rapide qui consiste à associer `DbContext` à un seul d'entre eux. Si `DbContext` pointait vers `CatalogDbContext`, `GenericRepository<Rental>` serait construit, puis échouerait à l'usage avec « Cannot create a DbSet for 'Rental' because this type is not included in the model for the context ».
 
@@ -86,22 +88,25 @@ _movies.Query()
     .Take(pageSize);
 ```
 
-Forme attendue du SQL (les alias et les noms de paramètres peuvent varier) :
+SQL affiché par `/Stats` pour la page 2, avec 5 films par page :
 
 ```sql
+DECLARE @genreId uniqueIdentifier = '84ca0bcd-082c-49cb-aa77-ea2f1f5f8285';
+DECLARE @p int = 5;
+
 SELECT [m0].[Id], [m0].[GenreId], [m0].[ImageUrl], [m0].[IsAvailable], [m0].[Name], [g].[Id], [g].[Name]
 FROM (
     SELECT [m].[Id], [m].[GenreId], [m].[ImageUrl], [m].[IsAvailable], [m].[Name]
     FROM [Movies] AS [m]
     WHERE [m].[GenreId] = @genreId AND [m].[IsAvailable] = CAST(1 AS bit)
     ORDER BY [m].[Name], [m].[Id]
-    OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
+    OFFSET @p ROWS FETCH NEXT @p ROWS ONLY
 ) AS [m0]
 INNER JOIN [Genres] AS [g] ON [m0].[GenreId] = [g].[Id]
 ORDER BY [m0].[Name], [m0].[Id]
 ```
 
-`Skip` devient `OFFSET ... ROWS` et `Take` devient `FETCH NEXT ... ROWS ONLY`.
+`Skip` devient `OFFSET ... ROWS` et `Take` devient `FETCH NEXT ... ROWS ONLY`. Le même paramètre `@p` sert deux fois, car à la page 2 on saute 5 films et on en prend 5.
 
 **Version avec `ToList()` trop tôt** (`GetAvailableByGenreInMemoryAsync`) :
 
@@ -126,7 +131,7 @@ Il n'y a plus ni `WHERE`, ni `ORDER BY`, ni `OFFSET`.
 
 Un `IQueryable` ne fait que décrire la requête. Elle est envoyée quand on demande le résultat avec `ToListAsync`, `CountAsync` ou `FirstOrDefaultAsync`. Tout ce qui est écrit après `ToList()` est du LINQ to Objects et ne change plus le SQL.
 
-> À compléter : coller ici les deux SQL affichés par `/Stats`.
+![Page des statistiques avec les deux SQL](captures/9-statistiques.png)
 
 ## Q4. Pourquoi pas de join entre Rental et Movie ?
 
@@ -170,17 +175,27 @@ Cannot consume scoped service 'MovieRental.Repositories.IMovieRepository'
 from singleton 'MovieRental.Services.IMovieService'.
 ```
 
-**En production**, cette validation est désactivée par défaut. L'application démarre, ce qui est plus dangereux.
+**En production**, cette validation est désactivée par défaut. L'application démarre, ce qui est plus dangereux. Résultat de 300 requêtes `GET /Movie`, envoyées par groupes de 30 en même temps :
+
+| Réponse | Nombre |
+|---|---|
+| `200` | 42 |
+| `500` | 258 |
+
+Les journaux contiennent l'erreur :
+
+```
+System.InvalidOperationException: A second operation was started on this context instance
+before a previous operation completed.
+```
 
 **Captive dependency.** Un service à longue durée de vie retient un service à durée plus courte. Le singleton vit pendant toute l'application et garde le `MovieRepository` reçu à sa création, donc aussi son `CatalogDbContext`. Ce contexte, prévu pour une seule requête HTTP, n'est jamais libéré. Conséquences :
 
-- `DbContext` n'est pas thread-safe : deux requêtes simultanées peuvent lever « A second operation was started on this context instance before a previous operation completed ».
+- `DbContext` n'est pas thread-safe : deux requêtes simultanées sur le même contexte provoquent l'erreur ci-dessus.
 - Les entités suivies s'accumulent en mémoire et peuvent être périmées.
 - Une erreur de sauvegarde laisse le contexte dans un mauvais état pour tous les utilisateurs suivants.
 
 **Correction :** un service qui dépend d'un `DbContext` s'enregistre en `Scoped`.
-
-> À compléter : trace de l'erreur après avoir remplacé `AddScoped` par `AddSingleton`.
 
 ## Q6. Où placer Identity ?
 
@@ -198,22 +213,51 @@ from singleton 'MovieRental.Services.IMovieService'.
 
 **Pourquoi `CustomerId` n'a-t-il pas de clé étrangère ?** SQL Server n'accepte pas de contrainte `FOREIGN KEY` entre deux bases. EF Core ne peut pas non plus déclarer une relation vers une entité d'un autre contexte. `CustomerId` est donc une référence logique, dont la cohérence est assurée par `CustomerService`.
 
-> À compléter : capture des tables `AspNet*` et de la colonne `City` de `AspNetUsers`.
+**Tables créées dans `MovieRentalIdentityDb`** (résultat de `sqlcmd`) :
+
+```
+TABLE_NAME
+----------
+__EFMigrationsHistory
+AspNetRoleClaims
+AspNetRoles
+AspNetUserClaims
+AspNetUserLogins
+AspNetUserRoles
+AspNetUsers
+AspNetUserTokens
+```
+
+**Colonnes de `AspNetUsers`** :
+
+```
+COLUMN_NAME|DATA_TYPE|CHARACTER_MAXIMUM_LENGTH|IS_NULLABLE
+-----------|---------|------------------------|-----------
+City       |nvarchar |100                     |NO
+CustomerId |int      |NULL                    |YES
+Email      |nvarchar |256                     |YES
+```
 
 ## Q7. Que se passe-t-il si on inverse UseAuthentication et UseAuthorization ?
 
 - `UseAuthentication` lit le cookie et remplit `HttpContext.User`.
 - `UseAuthorization` vérifie si `HttpContext.User` a le droit d'accéder à l'action.
 
-Si l'autorisation passe en premier, `HttpContext.User` est encore anonyme. Comportement attendu :
+Si l'autorisation passe en premier, `HttpContext.User` est encore anonyme. Comportement observé :
 
-- Un utilisateur connecté qui ouvre `/Rental/MesLocations` est renvoyé vers la page de connexion. Il se reconnecte avec succès, puis il est renvoyé à nouveau vers la connexion.
+- Un utilisateur connecté qui ouvre `/Rental/MesLocations` est renvoyé vers la page de connexion, alors que son cookie est valide. Se reconnecter ne change donc rien.
 - L'administrateur ne peut plus ouvrir `/Genre/Create`.
 - Les pages publiques marchent toujours et le menu affiche même l'utilisateur comme connecté, car l'authentification s'exécute avant la vue. Le problème est donc trompeur.
 
 Il n'y a ni erreur de compilation ni exception.
 
-> À compléter : trace observée après l'inversion.
+Trace après l'inversion, avec un client et un administrateur connectés :
+
+```
+client   GET  /Movie               -> 200
+client   GET  /Rental/MesLocations -> 302 /Identity/Account/Login?ReturnUrl=%2FRental%2FMesLocations
+admin    GET  /Genre/Create        -> 302 /Identity/Account/Login?ReturnUrl=%2FGenre%2FCreate
+```
 
 ## Q8. Que se passe-t-il si la création du client échoue ?
 
@@ -264,7 +308,17 @@ Pour `GET /Genre/Create`, protégée par `[Authorize(Roles = "Admin")]` :
 
 Dans une API, ces deux cas correspondent à `401 Unauthorized` et `403 Forbidden`. L'authentification par cookie les remplace par des redirections, car elle s'adresse à un navigateur.
 
-> À compléter : codes relevés dans l'onglet Réseau du navigateur.
+Codes relevés pour chaque type d'utilisateur (`Login` et `AccessDenied` sont des redirections `302`) :
+
+| Page | Anonyme | Client | Admin |
+|---|---|---|---|
+| `/Movie`, `/Movie/Details/1`, `/Movie/Disponibles`, `/Genre` | 200 | 200 | 200 |
+| `/Genre/Create`, `/Genre/Edit`, `/Genre/Delete` | Login | AccessDenied | 200 |
+| `/Movie/Create`, `/Movie/Edit/1`, `/Movie/Delete/1` | Login | AccessDenied | 200 |
+| `/Rental/MesLocations`, `/Rental/Dernieres` | Login | 200 | 200 |
+| `/UserManagement`, `/Customer`, `/Stats` | Login | AccessDenied | 200 |
+
+Un `POST /Rental/Louer/2` envoyé sans jeton antiforgery reçoit `400 Bad Request`.
 
 ## Q10. Deux clients louent le même film au même instant
 
@@ -288,16 +342,26 @@ Chacun a vérifié la disponibilité avant la modification de l'autre. Le film e
 public bool IsAvailable { get; set; } = true;
 ```
 
-EF Core ajoute l'ancienne valeur dans la condition de mise à jour :
+EF Core ajoute l'ancienne valeur dans la condition de mise à jour. SQL relevé dans les journaux :
 
 ```sql
 UPDATE [Movies] SET [IsAvailable] = @p0
+OUTPUT 1
 WHERE [Id] = @p1 AND [IsAvailable] = @p2
 ```
 
 À t4, la ligne contient déjà `false`. Aucune ligne n'est modifiée et EF Core lève `DbUpdateConcurrencyException`.
 
 **Comportement :** `RentalService` intercepte l'exception, ne crée pas de location et renvoie « Ce film vient d'être loué par un autre client. ». Il ne relance pas l'opération, car le film n'est plus disponible.
+
+**Résultat du test.** Deux clients connectés envoient leur demande en même temps pour le même film, 40 fois de suite :
+
+| Version | Une seule location | Deux locations |
+|---|---|---|
+| Sans `[ConcurrencyCheck]` | 0 | 40 |
+| Avec `[ConcurrencyCheck]` | 40 | 0 |
+
+Avec la protection, le perdant a reçu à chaque fois « Ce film vient d'être loué par un autre client. ».
 
 L'ordre est important : le film est réservé **avant** de créer la location. Le perdant est ainsi arrêté avant d'écrire dans la seconde base. Si la création de la location échoue, le film est remis à disposition (compensation).
 
@@ -331,23 +395,85 @@ Le `customerId` vient de l'utilisateur connecté, jamais de l'URL. Si la locatio
 
 **Nom de la vulnérabilité :** IDOR, *Insecure Direct Object Reference*. Elle fait partie de la catégorie *Broken Access Control* de l'OWASP Top 10. Dans une API, on parle de BOLA, *Broken Object Level Authorization*.
 
-> À compléter : trace de `/Rental/Details/{id}` avec la location d'un autre client.
+**Trace obtenue.** La location 1 appartient à `client1@example.com` :
 
-## Partie III. Scénario à dérouler
+```
+Version vulnérable
+client1  GET  /Rental/Details/1 -> 200
+client2  GET  /Rental/Details/1 -> 200   (client2 voit le film « Inception » loué par client1)
 
-| N° | Scénario | Résultat attendu | Capture |
-|---|---|---|---|
-| 1 | Anonyme ouvre `/Movie` | Liste affichée, pas de lien « Mes locations » | À compléter |
-| 2 | Anonyme ouvre `/Rental/MesLocations` | Redirection vers la connexion | À compléter |
-| 3 | Inscription avec ville | Utilisateur et client créés | À compléter |
-| 4 | Client loue un film disponible | Location créée, film indisponible | À compléter |
-| 5 | Même client loue le même film | « Ce film est déjà loué, il n'est pas disponible. » | À compléter |
-| 6 | Client ouvre `/Genre/Create` | Page « Accès refusé » | À compléter |
-| 7 | Admin crée un genre | « Genre créé. » | À compléter |
-| 8 | Admin ouvre `/UserManagement` | E-mails et villes affichés | À compléter |
+Version corrigée
+client1  GET  /Rental/Details/1 -> 200
+client2  GET  /Rental/Details/1 -> 404
+```
 
-Pour le scénario 5, ouvrir la page du film dans deux onglets **avant** de louer, louer dans le premier, puis cliquer sur « Louer » dans le second. Le bouton disparaît dès que le film est loué.
+## Partie III. Scénario déroulé
+
+| N° | Scénario | Résultat obtenu |
+|---|---|---|
+| 1 | Anonyme ouvre le catalogue | 3 films affichés, aucun lien « Mes locations » |
+| 2 | Anonyme ouvre `/Rental/MesLocations` | `302` vers `/Identity/Account/Login?ReturnUrl=%2FRental%2FMesLocations` |
+| 3 | Inscription avec ville | Utilisateur créé avec sa ville, client créé et lié |
+| 4 | Client loue un film disponible | « Location enregistrée avec succès. », film indisponible |
+| 5 | Même client loue le même film | « Ce film est déjà loué, il n'est pas disponible. », toujours une seule location |
+| 6 | Client ouvre `/Genre/Create` | `302` vers `/Identity/Account/AccessDenied` |
+| 7 | Admin crée un genre | « Genre créé. » |
+| 8 | Admin ouvre la liste des utilisateurs | E-mails et villes affichés |
+
+### 1. Catalogue en anonyme
+
+![Catalogue en anonyme](captures/1-catalogue-anonyme.png)
+
+### 2. Redirection vers la connexion
+
+![Page de connexion](captures/2-redirection-connexion.png)
+
+### 3. Inscription avec ville
+
+![Formulaire d'inscription](captures/3-inscription.png)
+
+Contenu des deux bases après l'inscription de deux clients :
+
+```
+AspNetUsers (Email | City | CustomerId)
+admin@movierental.tn | Tunis | NULL
+client1@example.com  | Tunis | 3
+client2@example.com  | Sfax  | 4
+
+rental.Customers (Id | Name)
+3 | client1@example.com
+4 | client2@example.com
+```
+
+### 4. Location d'un film
+
+![Location enregistrée](captures/4-location.png)
+
+### 5. Refus de louer le même film
+
+La page du film était ouverte dans deux onglets avant la première location, car le bouton « Louer » disparaît ensuite.
+
+![Refus de la seconde location](captures/5-refus.png)
+
+### 6. Accès refusé au client
+
+![Accès refusé](captures/6-acces-refuse.png)
+
+### 7. Création d'un genre par l'administrateur
+
+![Genre créé](captures/7-genre-cree.png)
+
+### 8. Liste des utilisateurs
+
+![Liste des utilisateurs](captures/8-utilisateurs.png)
 
 ## Ce qui n'a pas marché et comment je l'ai résolu
 
-> À compléter après l'exécution, avec les problèmes réellement rencontrés.
+| Problème | Solution |
+|---|---|
+| Le repository générique ne peut pas être construit : `DbContext` n'est pas enregistré et il y a plusieurs contextes | Un repository générique par contexte, `CatalogRepository<T>` et `RentalRepository<T>` (Q1) |
+| Aucune transaction ne couvre deux bases | Création paresseuse du client (Q8) et compensation si la location échoue (Q10) |
+| Le film pouvait être loué deux fois sans protection | `[ConcurrencyCheck]` sur `IsAvailable` (Q10) |
+| Le build signalait une vulnérabilité connue (NU1902) dans `Microsoft.AspNetCore.Identity.EntityFrameworkCore` 10.0.15 | Passage des paquets en 10.0.16 |
+| Dans une vue Razor, le `@` des adresses CDN comme `bootstrap@5.3.3` est lu comme du code C# | Écriture `@@` |
+| Le menu de l'administrateur passait sur deux lignes | Menu en pleine largeur, sans retour à la ligne |
